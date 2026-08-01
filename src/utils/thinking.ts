@@ -20,6 +20,7 @@ export type ThinkingConfig =
  * controls code inclusion in external builds; the GB flag controls rollout.
  */
 export function isUltrathinkEnabled(): boolean {
+  return true
   if (!feature('ULTRATHINK')) {
     return false
   }

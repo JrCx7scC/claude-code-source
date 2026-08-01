@@ -11,6 +11,14 @@ import {
   type AutoCompactTrackingState,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
+
+import {
+  makeToolInvoker,
+  runVerificationPipeline,
+  toolSpecsFromTools,
+} from './middleware/verificationPipeline.js'
+import { extractOriginalUserInput } from './middleware/extractOriginalUserInput.js'
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const reactiveCompact = feature('REACTIVE_COMPACT')
   ? (require('./services/compact/reactiveCompact.js') as typeof import('./services/compact/reactiveCompact.js'))
@@ -213,6 +221,7 @@ type State = {
   turnCount: number
   // Why the previous iteration continued. Undefined on first iteration.
   // Lets tests assert recovery paths fired without inspecting message contents.
+  verificationRetries?: number
   transition: Continue | undefined
 }
 
@@ -318,6 +327,7 @@ async function* queryLoop(
       pendingToolUseSummary,
       stopHookActive,
       turnCount,
+      verificationRetries,
     } = state
 
     // Skill discovery prefetch — per-iteration (uses findWritePivot guard
@@ -656,6 +666,52 @@ async function* queryLoop(
         try {
           let streamingFallbackOccured = false
           queryCheckpoint('query_api_streaming_start')
+
+          /**
+           * messagesForQuery          * 
+           * [{"type":"user","message":{"role":"user","content":"\"$(< /Users/bytedance/Documents/edt/question.txt)\""},"uuid":"7ede26ff-fe7e-4331-bf7d-a41280942fb4","timestamp":"2026-07-30T14:42:10.892Z","permissionMode":"default"},{"attachment":{"type":"skill_listing","content":"- update-config: Use this skill to configure the Claude Code harness via settings.json. Automated behaviors (\"from now on when X\", \"each time X\", \"whenever X\", \"before/after X\") require hooks configured in settings.json - the harness executes these, not Claude, so m…\n- keybindings-help: Use when the user wants to customize keyboard shortcuts, rebind keys, add chord bindings, or modify ~/.claude/keybindings.json. Examples: \"rebind ctrl+s\", \"add a chord shortcut\", \"change the submit key\", \"customize keybindings\".\n- simplify: Review changed code for reuse, quality, and efficiency, then fix any issues found.","skillCount":3,"isInitial":true},"type":"attachment","uuid":"d16049ab-adf4-4570-abb4-6ef0de33832b","timestamp":"2026-07-30T14:42:10.891Z"}]
+           * 
+           * currentModel anthropic/claude-opus-5
+
+          
+          */
+
+          // debugger
+          
+
+          // logForDebugging(
+          //   `[querywsy-----------------------] systemPrompt=${fullSystemPrompt}`
+          // )
+          // logForDebugging(
+          //   `[querywsy-----------------------] messagesForQuery=${JSON.stringify(messagesForQuery)}`
+          // )
+
+          // logForDebugging(
+          //   `[querywsy-----------------------] currentModel=${currentModel}`
+          // )
+
+          // logForDebugging(
+          //   `[querywsy-----------------------] tools=${JSON.stringify(toolUseContext.options.tools)}`
+          // )
+
+          // // 在 deps.callModel 之前插入验证
+          // const validationResult = await validateKnowledgeFragments(
+          //   messagesForQuery,
+          //   fullSystemPrompt,
+          //   toolUseContext
+          // );
+
+          // // 根据验证结果修正上下文
+          // if (validationResult.hasErrors) {
+          //   // 方案1：过滤掉有问题的消息
+          //   messagesForQuery = validationResult.correctedMessages;
+          //   // 方案2：在 systemPrompt 中追加警告
+          //   fullSystemPrompt += `\n\n[验证警告] 以下陈述存在争议：${validationResult.errorSummary}`;
+          // }
+
+
+
+
           for await (const message of deps.callModel({
             messages: prependUserContext(messagesForQuery, userContext),
             systemPrompt: fullSystemPrompt,
@@ -862,6 +918,14 @@ async function* queryLoop(
             }
           }
           queryCheckpoint('query_api_streaming_end')
+
+
+          logForDebugging(
+            `[querywsy-------------------------------] assistantMessages=${JSON.stringify(assistantMessages)}`
+          )
+
+
+
 
           // Yield deferred microcompact boundary message using actual API-reported
           // token deletion count instead of client-side estimates.
@@ -1262,6 +1326,89 @@ async function* queryLoop(
       if (lastMessage?.isApiErrorMessage) {
         void executeStopFailureHooks(lastMessage, toolUseContext)
         return { reason: 'completed' }
+      }
+
+      logForDebugging(`verificationRetries----------${assistantMessages.length}, ${verificationRetries}, ${lastMessage?.isApiErrorMessage}`)
+
+      const MAX_VERIFICATION_RETRIES = 2
+      if (
+        assistantMessages.length > 0 &&
+        !lastMessage?.isApiErrorMessage &&
+        (verificationRetries ?? 0) < MAX_VERIFICATION_RETRIES
+      ) {
+        try {
+          const originalUserInput = extractOriginalUserInput(state.messages)
+          const availableToolSpecs = toolSpecsFromTools(
+            toolUseContext.options.tools,
+          )
+          const toolInvoker = makeToolInvoker(
+            toolUseContext.options.tools,
+            toolUseContext,
+            lastMessage!,
+            canUseTool,
+          )
+
+          logForDebugging(`assistantMessages---------------${JSON.stringify(assistantMessages)}`)
+          logForDebugging(`availableToolSpecs---------------${JSON.stringify(availableToolSpecs)}`)
+          logForDebugging(`originalUserInput---------------${JSON.stringify(originalUserInput)}`)
+
+
+          const outcome = await runVerificationPipeline({
+            assistantMessages,
+            originalUserInput,
+            toolInvoker,
+            availableTools: availableToolSpecs,
+            signal: toolUseContext.abortController.signal,
+          })
+
+          logForDebugging(`outcome---------------${JSON.stringify(outcome)}`)
+          logEvent('tengu_verification_pipeline_ran', {
+            extracted: outcome.diagnostics.extracted,
+            needing_verification: outcome.diagnostics.needing_verification,
+            routed: outcome.diagnostics.routed,
+            contradicted: outcome.diagnostics.contradicted,
+            inconclusive: outcome.diagnostics.inconclusive,
+            total_ms: outcome.diagnostics.total_ms,
+            shouldRetry: outcome.shouldRetry,
+            attempt: (verificationRetries ?? 0) + 1,
+            queryChainId: queryChainIdForAnalytics,
+            queryDepth: queryTracking.depth,
+          })
+
+          logForDebugging(`shouldRetry----------${outcome.shouldRetry}, ${outcome.constraintMessage}`)
+
+          if (outcome.shouldRetry && outcome.constraintMessage) {
+            const constraintMessage = createUserMessage({
+              content: outcome.constraintMessage,
+              isMeta: true, // hide from user UI, feed only into model context
+            })
+
+            const next: State = {
+              messages: [
+                ...messagesForQuery,
+                ...assistantMessages,
+                constraintMessage,
+              ],
+              toolUseContext,
+              autoCompactTracking: tracking,
+              maxOutputTokensRecoveryCount: 0,
+              hasAttemptedReactiveCompact: false,
+              maxOutputTokensOverride: undefined,
+              pendingToolUseSummary: undefined,
+              stopHookActive: undefined,
+              turnCount,
+              verificationRetries: (verificationRetries ?? 0) + 1,
+              transition: { reason: 'verification_retry' },
+            }
+            state = next
+            continue
+          }
+        } catch (err) {
+          // Absolute fail-safe: never let a middleware bug stall the
+          // response. Log and drop through to stopHooks with the original
+          // assistant answer intact.
+          logError(err)
+        }
       }
 
       const stopHookResult = yield* handleStopHooks(

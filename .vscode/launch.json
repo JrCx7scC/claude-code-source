@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "bun",
+      "request": "launch",
+      "name": "Debug Claude Code",
+      "program": "${workspaceFolder}/src/entrypoints/cli.tsx",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "stopOnEntry": false,
+      "watchMode": true
+    },
+    {
+      "type": "bun",
+      "request": "attach",
+      "name": "Attach to Bun CLI",
+      "port": 9229,
+      "stopOnEntry": false
+    }
+  ]
+}
