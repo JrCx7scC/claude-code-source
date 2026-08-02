@@ -11,6 +11,14 @@ import {
   type AutoCompactTrackingState,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
+
+import {
+  makeToolInvoker,
+  runVerificationPipeline,
+  toolSpecsFromTools,
+} from './middleware/verificationPipeline.js'
+import { extractOriginalUserInput } from './middleware/extractOriginalUserInput.js'
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const reactiveCompact = feature('REACTIVE_COMPACT')
   ? (require('./services/compact/reactiveCompact.js') as typeof import('./services/compact/reactiveCompact.js'))
@@ -213,6 +221,7 @@ type State = {
   turnCount: number
   // Why the previous iteration continued. Undefined on first iteration.
   // Lets tests assert recovery paths fired without inspecting message contents.
+  verificationRetries?: number
   transition: Continue | undefined
 }
 
@@ -318,6 +327,7 @@ async function* queryLoop(
       pendingToolUseSummary,
       stopHookActive,
       turnCount,
+      verificationRetries,
     } = state
 
     // Skill discovery prefetch — per-iteration (uses findWritePivot guard
@@ -656,6 +666,11 @@ async function* queryLoop(
         try {
           let streamingFallbackOccured = false
           queryCheckpoint('query_api_streaming_start')
+        
+          // logForDebugging(
+          //   `systemPrompt=${fullSystemPrompt} messagesForQuery=${JSON.stringify(messagesForQuery)}, currentModel=${currentModel}, tools=${JSON.stringify(toolUseContext.options.tools)}`
+          // )
+
           for await (const message of deps.callModel({
             messages: prependUserContext(messagesForQuery, userContext),
             systemPrompt: fullSystemPrompt,
@@ -862,6 +877,12 @@ async function* queryLoop(
             }
           }
           queryCheckpoint('query_api_streaming_end')
+
+
+          logForDebugging(`assistantMessages=${JSON.stringify(assistantMessages)}`)
+
+
+
 
           // Yield deferred microcompact boundary message using actual API-reported
           // token deletion count instead of client-side estimates.
@@ -1262,6 +1283,88 @@ async function* queryLoop(
       if (lastMessage?.isApiErrorMessage) {
         void executeStopFailureHooks(lastMessage, toolUseContext)
         return { reason: 'completed' }
+      }
+
+      // logForDebugging(`verificationRetries----------${assistantMessages.length}, ${verificationRetries}, ${lastMessage?.isApiErrorMessage}`)
+
+      const MAX_VERIFICATION_RETRIES = 2
+      if (
+        assistantMessages.length > 0 &&
+        !lastMessage?.isApiErrorMessage &&
+        (verificationRetries ?? 0) < MAX_VERIFICATION_RETRIES
+      ) {
+        try {
+          const originalUserInput = extractOriginalUserInput(state.messages)
+          const availableToolSpecs = toolSpecsFromTools(
+            toolUseContext.options.tools,
+          )
+          const toolInvoker = makeToolInvoker(
+            toolUseContext.options.tools,
+            toolUseContext,
+            lastMessage!,
+            canUseTool,
+          )
+
+          // logForDebugging(`assistantMessages---------------${JSON.stringify(assistantMessages)}`)
+          // logForDebugging(`availableToolSpecs---------------${JSON.stringify(availableToolSpecs)}`)
+          // logForDebugging(`originalUserInput---------------${JSON.stringify(originalUserInput)}`)
+
+          const outcome = await runVerificationPipeline({
+            assistantMessages,
+            originalUserInput,
+            toolInvoker,
+            availableTools: availableToolSpecs,
+            signal: toolUseContext.abortController.signal,
+          })
+
+          // logForDebugging(`outcome---------------${JSON.stringify(outcome)}`)
+          logEvent('tengu_verification_pipeline_ran', {
+            extracted: outcome.diagnostics.extracted,
+            needing_verification: outcome.diagnostics.needing_verification,
+            routed: outcome.diagnostics.routed,
+            contradicted: outcome.diagnostics.contradicted,
+            inconclusive: outcome.diagnostics.inconclusive,
+            total_ms: outcome.diagnostics.total_ms,
+            shouldRetry: outcome.shouldRetry,
+            attempt: (verificationRetries ?? 0) + 1,
+            queryChainId: queryChainIdForAnalytics,
+            queryDepth: queryTracking.depth,
+          })
+
+          logForDebugging(`shouldRetry----------${outcome.shouldRetry}, ${outcome.constraintMessage}`)
+
+          if (outcome.shouldRetry && outcome.constraintMessage) {
+            const constraintMessage = createUserMessage({
+              content: outcome.constraintMessage,
+              isMeta: true, // hide from user UI, feed only into model context
+            })
+
+            const next: State = {
+              messages: [
+                ...messagesForQuery,
+                ...assistantMessages,
+                constraintMessage,
+              ],
+              toolUseContext,
+              autoCompactTracking: tracking,
+              maxOutputTokensRecoveryCount: 0,
+              hasAttemptedReactiveCompact: false,
+              maxOutputTokensOverride: undefined,
+              pendingToolUseSummary: undefined,
+              stopHookActive: undefined,
+              turnCount,
+              verificationRetries: (verificationRetries ?? 0) + 1,
+              transition: { reason: 'verification_retry' },
+            }
+            state = next
+            continue
+          }
+        } catch (err) {
+          // Absolute fail-safe: never let a middleware bug stall the
+          // response. Log and drop through to stopHooks with the original
+          // assistant answer intact.
+          logError(err)
+        }
       }
 
       const stopHookResult = yield* handleStopHooks(

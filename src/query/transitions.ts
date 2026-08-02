@@ -24,6 +24,7 @@ export type Continue = {
     | 'auto_compact'
     | 'collapse_drain_retry'
     | 'max_output_tokens_recovery'
+    | 'verification_retry'
   committed?: number
   attempt?: number
 }

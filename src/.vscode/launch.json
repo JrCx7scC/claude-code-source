@@ -1,0 +1,39 @@
+// {
+//   "version": "0.2.0",
+//   "configurations": [
+//     {
+//       "type": "bun",
+//       "request": "launch",
+//       "name": "Debug dev-cli",
+//       "program": "${workspaceFolder}/src/entrypoints/dev-cli.tsx",
+//       "cwd": "${workspaceFolder}",
+//       "stopOnEntry": false,
+//       "watchMode": false,
+//       "internalConsoleOptions": "neverOpen"
+//     },
+//     {
+//       "type": "bun",
+//       "request": "launch",
+//       "name": "Debug dev-mcp",
+//       "program": "${workspaceFolder}/src/entrypoints/dev-mcp.ts",
+//       "cwd": "${workspaceFolder}"
+//     }
+//   ]
+// }
+
+
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "bun",
+            "request": "launch",
+            "name": "Debug Claude Code",
+            "program": "${workspaceFolder}/src/entrypoints/cli.tsx",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopOnEntry": false,
+            "watchMode": false
+        }
+    ]
+}

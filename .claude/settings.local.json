@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -rn \"显示工具\\\\|tool.*call.*show\\\\|showTool\\\\|displayTool\\\\|toolCallDisplay\\\\|ollamaStream\\\\|theme\\\\|outputMode\\\\|terminal.*render\" --include=*.ts /Users/bytedance/Documents/claude-code-source/src/utils/settings/)",
+      "Bash(grep -rn \"show\\\\|display\\\\|visible\\\\|verbose\\\\|render\" --include=*.ts /Users/bytedance/Documents/claude-code-source/src/utils/settings/types.ts)",
+      "Bash(grep -rn \"renderToolCall\\\\|toolCall.*card\\\\|toolCall.*block\\\\|ollama\" --include=*.ts /Users/bytedance/Documents/claude-code-source/src/ink/)",
+      "Bash(grep -rn \"ollamaStream\\\\|ollama.stream\\\\|showToolCall\\\\|toolCallVisible\\\\|minimalToolCall\\\\|simpleToolCall\\\\|compactTool\" --include=*.ts /Users/bytedance/Documents/claude-code-source/src/)",
+      "Bash(echo $CLAUDE_CODE_SIMPLE)",
+      "Bash(echo $CLAUDE_CODE_DISABLE_AUTO_MEMORY)",
+      "Bash(echo $ANTHROPIC_BASE_URL)",
+      "Bash(echo $OLLAMA_STREAM)",
+      "Bash(echo $TERM)",
+      "Bash(grep -rn \"ToolCall\\\\|toolCall\\\\|tool.*block\\\\|renderTool\\\\|ollama\" --include=*.ts /Users/bytedance/Documents/claude-code-source/src/ink/)",
+      "Bash(find /Users/bytedance/Documents/claude-code-source/src/ink -type f -name *.ts -o -name *.tsx)",
+      "Bash(grep -rn \"ollama\\\\|tool_call\\\\|tool_use\\\\|synthetic\\\\|simulate\" --include=*.ts --include=*.tsx /Users/bytedance/Documents/claude-code-source/src/)",
+      "Bash(find /Users/bytedance/Documents/claude-code-source/src/components -type f -name *.tsx -o -name *.ts)",
+      "Bash(find /Users/bytedance/Documents/claude-code-source/src -path */components/* -name *.tsx)",
+      "Bash(echo $COLORTERM)"
+    ]
+  },
+  "env": {
+    "ENABLE_TOOL_SEARCH": "true"
+  }
+}
