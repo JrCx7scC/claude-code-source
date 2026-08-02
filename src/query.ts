@@ -666,51 +666,10 @@ async function* queryLoop(
         try {
           let streamingFallbackOccured = false
           queryCheckpoint('query_api_streaming_start')
-
-          /**
-           * messagesForQuery          * 
-           * [{"type":"user","message":{"role":"user","content":"\"$(< /Users/bytedance/Documents/edt/question.txt)\""},"uuid":"7ede26ff-fe7e-4331-bf7d-a41280942fb4","timestamp":"2026-07-30T14:42:10.892Z","permissionMode":"default"},{"attachment":{"type":"skill_listing","content":"- update-config: Use this skill to configure the Claude Code harness via settings.json. Automated behaviors (\"from now on when X\", \"each time X\", \"whenever X\", \"before/after X\") require hooks configured in settings.json - the harness executes these, not Claude, so m…\n- keybindings-help: Use when the user wants to customize keyboard shortcuts, rebind keys, add chord bindings, or modify ~/.claude/keybindings.json. Examples: \"rebind ctrl+s\", \"add a chord shortcut\", \"change the submit key\", \"customize keybindings\".\n- simplify: Review changed code for reuse, quality, and efficiency, then fix any issues found.","skillCount":3,"isInitial":true},"type":"attachment","uuid":"d16049ab-adf4-4570-abb4-6ef0de33832b","timestamp":"2026-07-30T14:42:10.891Z"}]
-           * 
-           * currentModel anthropic/claude-opus-5
-
-          
-          */
-
-          // debugger
-          
-
+        
           // logForDebugging(
-          //   `[querywsy-----------------------] systemPrompt=${fullSystemPrompt}`
+          //   `systemPrompt=${fullSystemPrompt} messagesForQuery=${JSON.stringify(messagesForQuery)}, currentModel=${currentModel}, tools=${JSON.stringify(toolUseContext.options.tools)}`
           // )
-          // logForDebugging(
-          //   `[querywsy-----------------------] messagesForQuery=${JSON.stringify(messagesForQuery)}`
-          // )
-
-          // logForDebugging(
-          //   `[querywsy-----------------------] currentModel=${currentModel}`
-          // )
-
-          // logForDebugging(
-          //   `[querywsy-----------------------] tools=${JSON.stringify(toolUseContext.options.tools)}`
-          // )
-
-          // // 在 deps.callModel 之前插入验证
-          // const validationResult = await validateKnowledgeFragments(
-          //   messagesForQuery,
-          //   fullSystemPrompt,
-          //   toolUseContext
-          // );
-
-          // // 根据验证结果修正上下文
-          // if (validationResult.hasErrors) {
-          //   // 方案1：过滤掉有问题的消息
-          //   messagesForQuery = validationResult.correctedMessages;
-          //   // 方案2：在 systemPrompt 中追加警告
-          //   fullSystemPrompt += `\n\n[验证警告] 以下陈述存在争议：${validationResult.errorSummary}`;
-          // }
-
-
-
 
           for await (const message of deps.callModel({
             messages: prependUserContext(messagesForQuery, userContext),
@@ -920,9 +879,7 @@ async function* queryLoop(
           queryCheckpoint('query_api_streaming_end')
 
 
-          logForDebugging(
-            `[querywsy-------------------------------] assistantMessages=${JSON.stringify(assistantMessages)}`
-          )
+          logForDebugging(`assistantMessages=${JSON.stringify(assistantMessages)}`)
 
 
 
@@ -1328,7 +1285,7 @@ async function* queryLoop(
         return { reason: 'completed' }
       }
 
-      logForDebugging(`verificationRetries----------${assistantMessages.length}, ${verificationRetries}, ${lastMessage?.isApiErrorMessage}`)
+      // logForDebugging(`verificationRetries----------${assistantMessages.length}, ${verificationRetries}, ${lastMessage?.isApiErrorMessage}`)
 
       const MAX_VERIFICATION_RETRIES = 2
       if (
@@ -1348,10 +1305,9 @@ async function* queryLoop(
             canUseTool,
           )
 
-          logForDebugging(`assistantMessages---------------${JSON.stringify(assistantMessages)}`)
-          logForDebugging(`availableToolSpecs---------------${JSON.stringify(availableToolSpecs)}`)
-          logForDebugging(`originalUserInput---------------${JSON.stringify(originalUserInput)}`)
-
+          // logForDebugging(`assistantMessages---------------${JSON.stringify(assistantMessages)}`)
+          // logForDebugging(`availableToolSpecs---------------${JSON.stringify(availableToolSpecs)}`)
+          // logForDebugging(`originalUserInput---------------${JSON.stringify(originalUserInput)}`)
 
           const outcome = await runVerificationPipeline({
             assistantMessages,
@@ -1361,7 +1317,7 @@ async function* queryLoop(
             signal: toolUseContext.abortController.signal,
           })
 
-          logForDebugging(`outcome---------------${JSON.stringify(outcome)}`)
+          // logForDebugging(`outcome---------------${JSON.stringify(outcome)}`)
           logEvent('tengu_verification_pipeline_ran', {
             extracted: outcome.diagnostics.extracted,
             needing_verification: outcome.diagnostics.needing_verification,
